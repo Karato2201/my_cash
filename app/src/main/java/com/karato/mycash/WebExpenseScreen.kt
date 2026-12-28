@@ -135,6 +135,7 @@ private class Bridge(private val context: Context, private val onExit: () -> Uni
         }
         return JSONObject()
             .put("initialBalance", ExpenseTracker.currentBalanceDigits.value.toLongOrNull() ?: 0L)
+            .put("goalTarget", ExpenseTracker.goalTarget.value)
             .put("entries", list)
             .toString()
     }
@@ -179,6 +180,11 @@ private class Bridge(private val context: Context, private val onExit: () -> Uni
     @JavascriptInterface
     fun setInitialBalance(digits: String) {
         main.post { ExpenseTracker.saveCurrentBalance(context, digits.filter { it.isDigit() }) }
+    }
+
+    @JavascriptInterface
+    fun setGoalTarget(target: Long) {
+        main.post { ExpenseTracker.saveGoalTarget(context, target) }
     }
 
     @JavascriptInterface

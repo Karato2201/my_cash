@@ -93,14 +93,22 @@
   // ==================== CAU NOI ANDROID ====================
   let synced = new Map(); // id -> phan loai da co ben Android
   let syncedBalance = 0;
+  let syncedGoalTarget = 0;
 
   function pullNative() {
     const data = JSON.parse(window.Android.getData());
     const images = new Map(state.entries.filter((e) => e.receiptImg).map((e) => [e.id, e.receiptImg]));
     state.entries = data.entries.map((e) => (images.has(e.id) ? { ...e, receiptImg: images.get(e.id) } : e));
     state.initialBalance = data.initialBalance;
+    if (typeof data.goalTarget === 'number' && data.goalTarget > 0) {
+      state.goal.target = data.goalTarget;
+    } else if (state.goal.target > 0 && window.Android.setGoalTarget) {
+      window.Android.setGoalTarget(state.goal.target);
+      data.goalTarget = state.goal.target;
+    }
     synced = new Map(state.entries.map((e) => [e.id, e.cat]));
     syncedBalance = state.initialBalance;
+    syncedGoalTarget = typeof data.goalTarget === 'number' ? data.goalTarget : 0;
   }
 
   // Chi gui phan thay doi, de khong ghi de giao dich vua doc tu thong bao.
@@ -116,8 +124,12 @@
     }
     for (const id of synced.keys()) if (!now.has(id)) window.Android.removeEntry(id);
     if (state.initialBalance !== syncedBalance) window.Android.setInitialBalance(String(state.initialBalance));
+    if (state.goal.target !== syncedGoalTarget && window.Android.setGoalTarget) {
+      window.Android.setGoalTarget(state.goal.target);
+    }
     synced = now;
     syncedBalance = state.initialBalance;
+    syncedGoalTarget = state.goal.target;
   }
 
   function formatVnd(num) {

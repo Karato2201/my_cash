@@ -35,6 +35,7 @@ object ExpenseTracker {
     private const val PREFS = "expense_prefs"
     private const val KEY_ENTRIES = "entries_json"
     private const val KEY_CURRENT_BALANCE = "current_balance_digits"
+    private const val KEY_GOAL_TARGET = "goal_target"
     private const val KEY_SEEN = "seen_txn_json"
 
     /** Cùng một giao dịch bị bắn lại dưới nhiều thông báo khác nhau (xác nhận + thành công + biến
@@ -50,6 +51,9 @@ object ExpenseTracker {
 
     /** Số dư người dùng nhập tay làm mốc ban đầu, dạng chữ số thô (vd "6200000"). Rỗng = chưa nhập. */
     val currentBalanceDigits = mutableStateOf("")
+
+    /** Mục tiêu số dư khả dụng (VND), 0 = chưa đặt. */
+    val goalTarget = mutableStateOf(0L)
 
     /**
      * Số tiền hiện tại = số dư ban đầu (nhập tay) + (tổng thu − tổng chi).
@@ -86,6 +90,7 @@ object ExpenseTracker {
         initialized = true
         loadFromPrefs(context)
         loadCurrentBalance(context)
+        loadGoalTarget(context)
     }
 
     /** Lưu số dư hiện tại người dùng gõ tay (chỉ chứa chữ số). */
@@ -93,11 +98,25 @@ object ExpenseTracker {
         currentBalanceDigits.value = digits
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_CURRENT_BALANCE, digits).apply()
+        GoalWidgetProvider.updateAll(context)
+    }
+
+    /** Lưu mục tiêu số dư khả dụng để đồng bộ với Widget màn hình chính. */
+    fun saveGoalTarget(context: Context, target: Long) {
+        goalTarget.value = target.coerceAtLeast(0L)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_GOAL_TARGET, goalTarget.value).apply()
+        GoalWidgetProvider.updateAll(context)
     }
 
     private fun loadCurrentBalance(context: Context) {
         currentBalanceDigits.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_CURRENT_BALANCE, "").orEmpty()
+    }
+
+    private fun loadGoalTarget(context: Context) {
+        goalTarget.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_GOAL_TARGET, 0L)
     }
 
     private fun loadFromPrefs(context: Context) {
@@ -149,6 +168,7 @@ object ExpenseTracker {
     fun add(context: Context, entry: ExpenseEntry) {
         entries.add(0, entry)
         persist(context)
+        GoalWidgetProvider.updateAll(context)
     }
 
     /** Gán/đổi nhóm ghi chú cho 1 giao dịch (bảng "Ghi chú giao dịch"). */
@@ -163,11 +183,13 @@ object ExpenseTracker {
     fun remove(context: Context, id: String) {
         entries.removeAll { it.id == id }
         persist(context)
+        GoalWidgetProvider.updateAll(context)
     }
 
     fun clear(context: Context) {
         entries.clear()
         persist(context)
+        GoalWidgetProvider.updateAll(context)
     }
 
     /**

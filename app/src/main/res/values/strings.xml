@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">My Cash</string>
+    <string name="widget_goal_description">Theo dõi số tiền cần kiếm thêm để đạt mục tiêu</string>
 </resources>
