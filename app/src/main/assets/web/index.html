@@ -92,15 +92,13 @@
                 <span class="tile-heading">Mục tiêu <span aria-hidden="true">↗</span></span>
                 <strong id="homeSavingsAmount">0 đ</strong>
                 <span class="tile-caption" id="homeSavingsPercent">0% mục tiêu</span>
-                <svg class="savings-illustration" viewBox="0 0 100 58" aria-hidden="true">
-                  <g transform="rotate(-8 50 29)">
-                    <path d="M19 34v9c0 7 15 12 33 12s33-5 33-12v-9" fill="#d58b2f" stroke="#ad6d21" stroke-width="2"/>
-                    <ellipse cx="52" cy="34" rx="33" ry="12" fill="#ffce52" stroke="#ad6d21" stroke-width="2"/>
-                    <path d="M27 23v9c0 7 13 11 28 11s28-4 28-11v-9" fill="#e6a336" stroke="#ad6d21" stroke-width="2"/>
-                    <ellipse cx="55" cy="23" rx="28" ry="11" fill="#ffdb68" stroke="#ad6d21" stroke-width="2"/>
-                    <text x="55" y="27" text-anchor="middle" font-size="12" font-weight="bold" fill="#925d17">₫</text>
-                  </g>
-                </svg>
+                <div class="goal-ring-wrap" aria-hidden="true">
+                  <svg class="goal-ring" viewBox="0 0 56 56">
+                    <circle class="goal-ring-track" cx="28" cy="28" r="22" />
+                    <circle class="goal-ring-fill" id="homeGoalRingFill" cx="28" cy="28" r="22" />
+                  </svg>
+                  <span class="goal-ring-text" id="homeGoalRingText">0%</span>
+                </div>
               </button>
             </div>
             <details class="ledger-filter-details">

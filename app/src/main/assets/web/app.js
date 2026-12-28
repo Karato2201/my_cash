@@ -139,6 +139,17 @@
     return `${dd}/${mm} ${hh}:${min}`;
   }
 
+  function formatFullDateTime(ts) {
+    const d = new Date(ts);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${hh}:${min}:${ss} · ${dd}/${mm}/${yyyy}`;
+  }
+
   function parseDigits(str) {
     return Number(String(str || '').replace(/\D/g, '')) || 0;
   }
@@ -315,10 +326,17 @@
     tweenNumber(totalOutEl, totalOut, (v) => { totalOutEl.textContent = `- ${formatVnd(v)} đ`; });
     const homeSpendEl = document.getElementById('homeSpendAmount');
     tweenNumber(homeSpendEl, totalOut, (v) => { homeSpendEl.textContent = `${formatVnd(v)} đ`; });
+    const pct = state.goal.target ? goalPercent(current) : 0;
     document.getElementById('homeSavingsAmount').textContent = state.goal.target
       ? `${formatVnd(state.goal.target)} đ` : 'Đặt mục tiêu';
     document.getElementById('homeSavingsPercent').textContent = state.goal.target
-      ? `${goalPercent(current)}% mục tiêu` : 'Theo dõi số dư';
+      ? `${pct}% mục tiêu` : 'Theo dõi số dư';
+    const ringFill = document.getElementById('homeGoalRingFill');
+    const ringText = document.getElementById('homeGoalRingText');
+    if (ringFill && ringText) {
+      ringFill.style.strokeDashoffset = String(138.23 * (1 - pct / 100));
+      ringText.textContent = `${pct}%`;
+    }
     renderGoal();
     checkGoalAchievement();
     const today = new Date();
@@ -554,9 +572,10 @@
       }
       if (!usageItems.some((item) => item.selected)) usageItems[6].selected = true;
     } else if (usageMode === 'month') {
-      usageRange = '12 tháng';
-      for (let i = 11; i >= 0; i--) {
-        const d = new Date(selectedYear, selectedMonth - i, 1);
+      usageRange = '24 tháng';
+      const anchor = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
+      for (let i = 23; i >= 0; i--) {
+        const d = new Date(anchor.getFullYear(), anchor.getMonth() - i, 1);
         const monthBarEntries = outEntries.filter((e) => {
           const ed = new Date(e.timestamp);
           return ed.getFullYear() === d.getFullYear() && ed.getMonth() === d.getMonth();
@@ -564,34 +583,42 @@
         const label = `Tháng ${d.getMonth() + 1}/${d.getFullYear()}`;
         usageItems.push({
           key: `month-${d.getFullYear()}-${d.getMonth()}`,
-          short: String(d.getMonth() + 1),
+          year: d.getFullYear(),
+          month: d.getMonth(),
+          short: d.getMonth() === 0 ? `1/${String(d.getFullYear()).slice(-2)}` : String(d.getMonth() + 1),
           title: label,
           label,
           value: monthBarEntries.reduce((s, e) => s + e.amount, 0),
           count: monthBarEntries.length,
-          selected: i === 0,
+          selected: d.getFullYear() === selectedYear && d.getMonth() === selectedMonth,
         });
       }
+      if (!usageItems.some((item) => item.selected)) usageItems[usageItems.length - 1].selected = true;
     } else {
-      usageRange = '3 năm';
-      for (let i = 2; i >= 0; i--) {
-        const y = selectedYear - i;
+      usageRange = '10 năm';
+      const endYear = Math.max(TODAY.getFullYear(), selectedYear);
+      const startYear = endYear - 9;
+      for (let y = startYear; y <= endYear; y++) {
         const yearBarEntries = outEntries.filter((e) => new Date(e.timestamp).getFullYear() === y);
         const label = `Năm ${y}`;
         usageItems.push({
           key: `year-${y}`,
+          year: y,
           short: String(y),
           title: label,
           label,
           value: yearBarEntries.reduce((s, e) => s + e.amount, 0),
           count: yearBarEntries.length,
-          selected: i === 0,
+          selected: y === selectedYear,
         });
       }
+      if (!usageItems.some((item) => item.selected)) usageItems[usageItems.length - 1].selected = true;
     }
 
     const usagePeak = Math.max(...usageItems.map((item) => item.value));
     const usageBarsEl = document.getElementById('usageBars');
+    const prevMode = usageBarsEl.dataset.mode;
+    usageBarsEl.dataset.mode = usageMode;
     if (usageBarsEl.children.length !== usageItems.length) {
       usageBarsEl.innerHTML = usageItems.map(() => `
         <button type="button" aria-pressed="false">
@@ -607,12 +634,22 @@
       const valueText = `${formatVnd(item.value)} đ`;
       btn.dataset.usageKey = item.key;
       btn.dataset.usageIndex = String(i);
+      if (item.year !== undefined) btn.dataset.usageYear = String(item.year);
+      if (item.month !== undefined) btn.dataset.usageMonth = String(item.month);
       btn.setAttribute('aria-label', `${item.label}: ${valueText}`);
       btn.title = `${item.label}: ${valueText}`;
       btn.setAttribute('aria-pressed', String(item.selected));
       btn.querySelector('small').textContent = item.short;
       btn.querySelector('i').style.height = usagePeak > 0 ? `${(100 * item.value) / usagePeak}%` : '0%';
     });
+    if (usageMode !== 'week' && prevMode !== usageMode) {
+      const activeBar = usageBarsEl.querySelector('[aria-pressed="true"]');
+      if (activeBar) {
+        requestAnimationFrame(() => {
+          activeBar.scrollIntoView({ inline: 'end', block: 'nearest', behavior: 'auto' });
+        });
+      }
+    }
 
     const usageSelected = usageItems.find((item) => item.selected) || usageItems[usageItems.length - 1];
     const usageOutEl = document.getElementById('usageOutput');
@@ -871,10 +908,14 @@
   function receiptHero(tx) {
     return `<div class="receipt-ticket">
       <div class="receipt-category-icon">${categoryIcon(tx.cat)}</div>
-      <h3>${esc(tx.note || tx.bank || 'Giao dịch')}</h3>
-      <div class="receipt-amount">${tx.isIncome ? '+' : '-'} ${formatVnd(tx.amount)} đ</div>
-      <span class="receipt-category">${esc(tx.cat || 'Khác')}</span>
-      <span class="receipt-status">✓ Đã ghi</span>
+      <span class="receipt-title">HÓA ĐƠN</span>
+      <div class="receipt-amount ${tx.isIncome ? 'in' : 'out'}">${tx.isIncome ? '+' : '-'} ${formatVnd(tx.amount)} đ</div>
+      <div class="receipt-divider" aria-hidden="true"></div>
+      <div class="receipt-pills">
+        <span class="receipt-category">${esc(tx.cat || 'Khác')}</span>
+        <span class="receipt-status">✓ Đã ghi</span>
+      </div>
+      <div class="receipt-barcode" aria-hidden="true"></div>
     </div>`;
   }
 
@@ -882,71 +923,44 @@
     const tx = state.entries.find((x) => x.id === txId);
     if (!tx) return;
     const notif = tx.notifId ? state.notifications.find((n) => n.id === tx.notifId) : null;
+    const rawSource = notif ? `${notif.title || ''}\n${notif.body || ''}`.trim() : (tx.raw || tx.title || tx.note || '');
+    const accMatch = rawSource.match(/(?:tài khoản|tk(?:\s+vcb)?)\s*:?\s*([0-9*]+)/i);
+    const balMatch = rawSource.match(/(?:số dư(?:\s+sau\s+gd)?|sd)\s*:?\s*([\d.,]+\s*(?:vnd|vnđ|đ))/i);
+
+    const bankName = (notif && notif.bank) || tx.bank || '—';
+    const timeText = formatFullDateTime((notif && notif.timestamp) || tx.timestamp);
+    const accountText = (notif && notif.account) || tx.account || (accMatch ? accMatch[1] : '—');
+    const balanceAfterText = (notif && notif.balanceAfter) || tx.balanceAfter || (balMatch ? balMatch[1] : '—');
 
     const bodyEl = document.getElementById('notifDetailBody');
-    if (notif) {
-      bodyEl.innerHTML = `
-        <div class="notif-meta-grid">
-          <div class="notif-meta-card">
-            <span class="mono-label">NGÂN HÀNG</span>
-            <strong>${esc(notif.bank)}</strong>
-          </div>
-          <div class="notif-meta-card">
-            <span class="mono-label">BIẾN ĐỘNG</span>
-            <strong style="color:${notif.isIncome ? 'var(--green)' : 'var(--red)'}">${notif.isIncome ? '+' : '-'} ${formatVnd(notif.amount)} đ</strong>
-          </div>
-          <div class="notif-meta-card">
-            <span class="mono-label">TÀI KHOẢN</span>
-            <strong>${esc(notif.account || '—')}</strong>
-          </div>
-          <div class="notif-meta-card">
-            <span class="mono-label">SỐ DƯ SAU GD</span>
-            <strong>${esc(notif.balanceAfter || '—')}</strong>
-          </div>
+    bodyEl.innerHTML = `
+      ${receiptHero(tx)}
+      ${tx.receiptImg ? `<img src="${tx.receiptImg}" alt="Hóa đơn" style="width:100%;max-height:200px;object-fit:cover;border:2px solid var(--ink);border-radius:14px;" />` : ''}
+      <div class="notif-meta-grid">
+        <div class="notif-meta-card">
+          <span class="mono-label">NGÂN HÀNG</span>
+          <strong>${esc(bankName)}</strong>
         </div>
-        <div>
-          <span class="mono-label">NỘI DUNG THÔNG BÁO GỐC</span>
-          <div class="notif-raw-box" style="margin-top:6px;"><strong>${esc(notif.title)}</strong>
-${esc(notif.body)}</div>
+        <div class="notif-meta-card">
+          <span class="mono-label">THỜI GIAN</span>
+          <strong>${esc(timeText)}</strong>
         </div>
-        <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--muted);">
-          <span>Thời gian: ${formatTime(notif.timestamp)}</span>
-          <span style="color:var(--green);font-weight:700;">✓ ${esc(notif.status)}</span>
+        <div class="notif-meta-card">
+          <span class="mono-label">TÀI KHOẢN</span>
+          <strong>${esc(accountText)}</strong>
         </div>
-      `;
-    } else {
-      const rawContent = tx.raw || tx.title || tx.note || 'Không có nội dung thông báo';
-      bodyEl.innerHTML = `
-        ${tx.receiptImg ? `<img src="${tx.receiptImg}" alt="Hóa đơn" style="width:100%;max-height:200px;object-fit:cover;border:2px solid var(--ink);border-radius:14px;" />` : ''}
-        <div class="notif-meta-grid">
-          <div class="notif-meta-card">
-            <span class="mono-label">NGUỒN TIỀN</span>
-            <strong>${esc(tx.bank)}</strong>
-          </div>
-          <div class="notif-meta-card">
-            <span class="mono-label">SỐ TIỀN</span>
-            <strong style="color:${tx.isIncome ? 'var(--green)' : 'var(--red)'}">${tx.isIncome ? '+' : '-'} ${formatVnd(tx.amount)} đ</strong>
-          </div>
-          <div class="notif-meta-card">
-            <span class="mono-label">PHÂN LOẠI</span>
-            <strong>${esc(tx.cat || 'Khác')}</strong>
-          </div>
-          <div class="notif-meta-card">
-            <span class="mono-label">THỜI GIAN</span>
-            <strong>${formatTime(tx.timestamp)}</strong>
-          </div>
+        <div class="notif-meta-card">
+          <span class="mono-label">SỐ DƯ SAU GD</span>
+          <strong>${esc(balanceAfterText)}</strong>
         </div>
-        <div>
-          <span class="mono-label">NỘI DUNG THÔNG BÁO GỐC</span>
-          <div class="notif-raw-box" style="margin-top:6px;">${esc(rawContent)}</div>
-        </div>
-        ${tx.note ? `<div>
-          <span class="mono-label">${tx.raw ? 'GHI CHÚ' : 'NỘI DUNG'}</span>
-          <div class="notif-raw-box" style="margin-top:6px;">${esc(tx.note)}</div>
-        </div>` : ''}
-      `;
-    }
-    bodyEl.insertAdjacentHTML('afterbegin', receiptHero(tx));
+      </div>
+      <div>
+        <span class="mono-label">NỘI DUNG THÔNG BÁO</span>
+        <div class="notif-raw-box" style="margin-top:6px;">${notif
+          ? `<strong>${esc(notif.title)}</strong>\n${esc(notif.body)}`
+          : esc(rawSource || 'Không có nội dung thông báo')}</div>
+      </div>
+    `;
     openModal('notifDetailModal');
   }
 
@@ -1098,7 +1112,29 @@ ${esc(notif.body)}</div>
       });
     });
     const usageBarsEl = document.getElementById('usageBars');
+    let dragStartX = 0;
+    let dragStartScroll = 0;
+    let didDrag = false;
+    usageBarsEl.addEventListener('pointerdown', (event) => {
+      if (usageMode === 'week' || event.pointerType === 'touch') return;
+      dragStartX = event.clientX;
+      dragStartScroll = usageBarsEl.scrollLeft;
+      didDrag = false;
+      usageBarsEl.dataset.dragging = '1';
+    });
+    window.addEventListener('pointermove', (event) => {
+      if (!usageBarsEl.dataset.dragging) return;
+      const dx = event.clientX - dragStartX;
+      if (Math.abs(dx) > 5) didDrag = true;
+      usageBarsEl.scrollLeft = dragStartScroll - dx;
+    });
+    window.addEventListener('pointerup', () => {
+      if (!usageBarsEl.dataset.dragging) return;
+      delete usageBarsEl.dataset.dragging;
+      if (didDrag) setTimeout(() => { didDrag = false; }, 0);
+    });
     usageBarsEl.addEventListener('click', (event) => {
+      if (didDrag) return;
       const bar = event.target.closest('button[data-usage-index]');
       if (!bar) return;
       const index = Number(bar.dataset.usageIndex);
@@ -1108,12 +1144,11 @@ ${esc(notif.body)}</div>
         selectedMonth = date.getMonth();
         selectedCalDay = date.getDate();
       } else if (usageMode === 'month') {
-        const date = new Date(selectedYear, selectedMonth - (11 - index), 1);
-        selectedYear = date.getFullYear();
-        selectedMonth = date.getMonth();
+        selectedYear = Number(bar.dataset.usageYear);
+        selectedMonth = Number(bar.dataset.usageMonth);
         selectedCalDay = null;
       } else {
-        selectedYear -= 2 - index;
+        selectedYear = Number(bar.dataset.usageYear);
         selectedCalDay = null;
       }
       renderSummary();
@@ -1123,6 +1158,7 @@ ${esc(notif.body)}</div>
           [{ transform: 'scale(.85)' }, { transform: 'scale(1.08)', offset: .55 }, { transform: 'scale(1)' }],
           { duration: 280, easing: 'ease-out' });
       }
+      pressed?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
       pressed?.focus({ preventScroll: true });
     });
     document.getElementById('usageModes').addEventListener('click', (event) => {
