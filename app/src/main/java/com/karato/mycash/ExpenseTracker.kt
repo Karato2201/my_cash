@@ -200,24 +200,25 @@ object ExpenseTracker {
         init(context)
         val now = System.currentTimeMillis()
         val n = sbn.notification
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
         val extras = n.extras
         val title = extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString().orEmpty()
         val big = extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val lines = extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotBlank() }?.joinToString(" ").orEmpty()
         val sub = extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString().orEmpty()
         val info = extras.getCharSequence(NotificationCompat.EXTRA_INFO_TEXT)?.toString().orEmpty()
         val summary = extras.getCharSequence(NotificationCompat.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
         val ticker = n.tickerText?.toString().orEmpty()
 
-        var fields = listOf(title, text, big, sub, info, summary, ticker)
+        var fields = listOf(title, text, big, lines, sub, info, summary, ticker)
         // VPBank / Techcombank… hay dùng RemoteViews tùy chỉnh với extras chuẩn trống hẳn —
-        // inflate layout và đọc chữ từ TextView để không mất giao dịch.
-        // Nhiều ngân hàng (VPBank, Techcombank…) chỉ điền tiêu đề vào extras còn số tiền nằm trong
-        // layout tùy biến → đọc thêm RemoteViews khi extras trống HOẶC không chứa số tiền nào.
+        // inflate layout bằng context của gói nguồn và đọc chữ từ TextView để không mất giao dịch.
         var rvText = ""
         val extrasJoined = fields.filter { it.isNotBlank() }.joinToString(" ")
         if (extrasJoined.isBlank() || !AMOUNT_HINT.containsMatchIn(extrasJoined)) {
-            rvText = remoteViewsText(context, n)
+            rvText = remoteViewsText(context, sbn.packageName, n)
             if (rvText.isNotBlank()) {
                 fields = if (extrasJoined.isBlank()) listOf(rvText) else fields + rvText
             }
@@ -244,7 +245,7 @@ object ExpenseTracker {
             big.isNotBlank() && text.isNotBlank() && text.contains(big.trim()) -> text.trim()
             else -> listOf(big.trim(), text.trim()).filter { it.isNotBlank() }.joinToString(" ")
         }
-        val body = listOf(mainText, sub.trim(), info.trim(), summary.trim())
+        val body = listOf(mainText, lines, sub.trim(), info.trim(), summary.trim())
             .filter { it.isNotBlank() }.distinct().joinToString(" ").trim()
         if (looksPromoOrOtp(hay)) {
             return null
@@ -289,9 +290,12 @@ object ExpenseTracker {
     private val BANK_PKG_MAP = mapOf(
         "com.mservice.momotransfer" to "MOMO",
         "vn.com.techcombank.bb.app" to "TECHCOM BANK",
+        "com.techcombank.mobile" to "TECHCOM BANK",
         "com.mbmobile" to "MB BANK",
         "com.vpb.mb" to "VP BANK",
         "com.vnpay.vpbankonline" to "VP BANK",
+        "vn.com.vpbank.neo" to "VP BANK",
+        "com.vpbank.neo" to "VP BANK",
         "com.VCB" to "VIETCOMBANK",
         "com.vietinbank.ipay" to "VIETINBANK",
         "com.vnpay.bidv" to "BIDV",
@@ -303,11 +307,20 @@ object ExpenseTracker {
         "com.beeprince.soappay" to "SHOPEEPAY",
         "com.bplus.vtpay" to "VIETTEL MONEY",
         "vn.timo" to "TIMO",
+        "io.lifestyle.timo" to "TIMO",
         "vn.vpbank.cake" to "CAKE",
+        "xyz.be.cake" to "CAKE",
         "com.ocb.omni.app" to "OCB",
         "com.vnpay.hdbank" to "HDBANK",
         "com.vnpay.Agribank" to "AGRIBANK",
         "com.vib.vibapp" to "VIB",
+        "com.vib.myvib2" to "VIB",
+        "com.msb.mbank" to "MSB",
+        "vn.com.seabank.mb1" to "SEABANK",
+        "com.shb.mb" to "SHB",
+        "com.lpb.lienviet24h" to "LPBANK",
+        "com.eximbank.edigi" to "EXIMBANK",
+        "com.namabank.openbanking" to "NAM A BANK",
         "com.google.android.apps.walletnfcrel" to "GOOGLE WALLET",
     )
 
@@ -367,11 +380,15 @@ object ExpenseTracker {
     /** Cụm từ rất đặc trưng của ngân hàng — dùng khi app lạ không nằm trong danh sách. */
     private val STRONG_BANK_PHRASES = listOf(
         "biến động số dư", "bien dong so du", "số dư khả dụng", "so du kha dung",
-        "tài khoản thanh toán", "tai khoan thanh toan",
+        "số dư:", "so du:", "sd:", "số tiền:", "so tien:",
+        "tài khoản thanh toán", "tai khoan thanh toan", "tài khoản:", "tai khoan:", "tk ",
         "ghi có", "ghi nợ", "ghi co", "ghi no",
         "phát sinh giao dịch", "phat sinh giao dich",
         "giao dịch thành công", "giao dich thanh cong",
         "chuyển khoản thành công", "chuyen khoan thanh cong",
+        "nhận chuyển khoản", "nhan chuyen khoan",
+        "thanh toán thành công", "thanh toan thanh cong",
+        "vừa nhận", "vua nhan", "vừa chuyển", "vua chuyen",
         "túi thần tài", "tui than tai", "ví điện tử", "vi dien tu",
         "mã giao dịch", "ma giao dich",
     )
@@ -449,6 +466,29 @@ object ExpenseTracker {
         "mời bạn", "moi ban", "mã xác thực", "ma xac thuc", "mã xác nhận", "ma xac nhan",
     )
 
+    /** Thông báo nhắc nợ, đến hạn thanh toán, sao kê, yêu cầu trả tiền — không phải giao dịch đã phát sinh. */
+    private val REMINDER_OR_BILL_WORDS = listOf(
+        "nhắc nợ", "nhac no", "nhắc thanh toán", "nhac thanh toan",
+        "nhắc hẹn", "nhac hen", "nhắc trả", "nhac tra", "nhắc nhở", "nhac nho",
+        "đến hạn", "den han", "sắp đến hạn", "sap den han", "quá hạn", "qua han",
+        "hạn thanh toán", "han thanh toan", "kỳ thanh toán", "ky thanh toan",
+        "dư nợ", "du no", "sao kê", "sao ke", "bảng kê", "bang ke",
+        "thanh toán tối thiểu", "thanh toan toi thieu",
+        "vui lòng thanh toán", "vui long thanh toan",
+        "chưa thanh toán", "chua thanh toan",
+        "yêu cầu thanh toán", "yeu cau thanh toan",
+        "yêu cầu chuyển tiền", "yeu cau chuyen tien",
+        "nợ quá hạn", "no qua han",
+    )
+
+    /** Dấu hiệu giao dịch đã thực sự làm thay đổi số dư (không phải nhắc nợ). */
+    private val BALANCE_CHANGE_CUES = listOf(
+        "biến động số dư", "bien dong so du", "ghi có", "ghi co", "ghi nợ", "ghi no",
+        "số dư cuối", "so du cuoi", "số dư khả dụng", "so du kha dung",
+        "số dư:", "so du:", "sd:", "giao dịch thành công", "giao dich thanh cong",
+        "thanh toán thành công", "thanh toan thanh cong",
+    )
+
     /** Dấu hiệu chắc chắn đây là giao dịch thật — có thì KHÔNG coi là quảng cáo dù lẫn từ khoá. */
     private val TXN_CUES = listOf(
         "biến động số dư", "bien dong so du", "ghi có", "ghi co", "ghi nợ", "ghi no",
@@ -457,9 +497,13 @@ object ExpenseTracker {
         "thanh toán thành công", "nhận chuyển khoản", "nhận tiền thành công", "nhận thành công",
     )
 
-    /** Quảng cáo / OTP của ví & ngân hàng có kèm số tiền ("Nhận ngay voucher 50.000đ") — không ghi sổ. */
+    /** Quảng cáo / OTP / thông báo nhắc nợ của ví & ngân hàng — không ghi sổ. */
     private fun looksPromoOrOtp(hay: String): Boolean {
         val lower = hay.lowercase(Locale.ROOT)
+        if (REMINDER_OR_BILL_WORDS.any { it in lower }) {
+            // Chỉ cho qua nếu thực sự là biến động số dư / thanh toán đã thành công.
+            if (!BALANCE_CHANGE_CUES.any { it in lower }) return true
+        }
         val promo = OTP_WORD.containsMatchIn(lower) || PROMO_WORDS.any { it in lower }
         if (!promo) return false
         if (TXN_CUES.any { it in lower }) return false
@@ -646,10 +690,13 @@ object ExpenseTracker {
     // --- Đọc layout tùy chỉnh của ngân hàng -------------------------------------------------
 
     /** Inflate RemoteViews của thông báo và gom chữ từ các TextView (extras chuẩn trống hẳn). */
-    private fun remoteViewsText(context: Context, n: Notification): String {
+    private fun remoteViewsText(context: Context, pkg: String, n: Notification): String {
+        val targetCtx = runCatching {
+            context.createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
+        }.getOrDefault(context)
         val sb = StringBuilder()
         for (rv in listOfNotNull(n.bigContentView, n.contentView, n.headsUpContentView)) {
-            runCatching { walkViews(rv.apply(context, FrameLayout(context)), sb) }
+            runCatching { walkViews(rv.apply(targetCtx, FrameLayout(targetCtx)), sb) }
         }
         return sb.toString().trim()
     }
